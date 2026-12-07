@@ -2,12 +2,14 @@
 const express = require("express");
 const cors = require("cors");
 const pool = require("./config/db");
+const listingsRoutes = require("./routes/listings");
 
 const app = express();
 const PORT = 5000;
 
 app.use(cors());
 app.use(express.json());
+app.use("/api/listings", listingsRoutes);
 
 app.get("/", (req, res) => {
     res.send("Emlak Platformu API çalışıyor!");
