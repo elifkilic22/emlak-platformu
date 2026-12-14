@@ -46,7 +46,6 @@ const getListingById = async (req, res) => {
 const createListing = async (req, res) => {
     try {
         const {
-            user_id,
             category_id,
             title,
             description,
@@ -70,7 +69,7 @@ const createListing = async (req, res) => {
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             RETURNING *`,
             [
-                user_id || null,
+                req.user.id,
                 category_id || null,
                 title,
                 description || null,
@@ -117,7 +116,7 @@ const updateListing = async (req, res) => {
                  area_sqm = $6,
                  room_count = $7,
                  category_id = $8
-             WHERE id = $9
+             WHERE id = $9 AND user_id = $10
              RETURNING *`,
             [
                 title,
@@ -128,13 +127,14 @@ const updateListing = async (req, res) => {
                 area_sqm,
                 room_count,
                 category_id,
-                id
+                id,
+                req.user.id
             ]
         );
 
         if (result.rows.length === 0) {
             return res.status(404).json({
-                message: "Güncellenecek ilan bulunamadı."
+                message: "İlan bulunamadı veya bu ilan size ait değil."
             });
         }
 
@@ -153,13 +153,13 @@ const deleteListing = async (req, res) => {
         const { id } = req.params;
 
         const result = await pool.query(
-            "DELETE FROM listings WHERE id = $1 RETURNING *",
-            [id]
+            "DELETE FROM listings WHERE id = $1 AND user_id = $2 RETURNING *",
+            [id, req.user.id]
         );
 
         if (result.rows.length === 0) {
             return res.status(404).json({
-                message: "Silinecek ilan bulunamadı."
+                message: "İlan bulunamadı veya bu ilan size ait değil."
             });
         }
 

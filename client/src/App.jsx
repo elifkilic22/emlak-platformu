@@ -4,16 +4,44 @@ import "./App.css";
 
 function App() {
   const [listings, setListings] = useState([]);
+  const [listingImages, setListingImages] = useState({});
+  const [selectedListing, setSelectedListing] = useState(null);
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [selectedImages, setSelectedImages] = useState([]);
+  const [fileInputKey, setFileInputKey] = useState(0);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [editingId, setEditingId] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [sortOrder, setSortOrder] = useState("newest");
+
+  const [token, setToken] = useState(
+    () => localStorage.getItem("token") || ""
+  );
+
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("user")) || null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [authMode, setAuthMode] = useState("login");
+  const [authMessage, setAuthMessage] = useState("");
+
+  const [authForm, setAuthForm] = useState({
+    full_name: "",
+    email: "",
+    password: "",
+  });
 
   const emptyForm = {
     category_id: "1",
@@ -23,45 +51,160 @@ function App() {
     city: "",
     district: "",
     area_sqm: "",
-    room_count: ""
+    room_count: "",
   };
 
   const [form, setForm] = useState(emptyForm);
 
-  const fetchListings = () => {
-    fetch("http://localhost:5000/api/listings")
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error("İlanlar getirilemedi.");
-        }
-        return response.json();
-      })
-      .then((data) => {
-        setListings(data);
-        setError("");
-      })
-      .catch(() => {
-        setError("İlanlar yüklenirken bir hata oluştu.");
-      })
-      .finally(() => {
-        setLoading(false);
-      });
+  // İlanları ve fotoğraflarını getir
+  const fetchListings = async () => {
+    try {
+      const response = await fetch(
+        "http://localhost:5000/api/listings"
+      );
+
+      if (!response.ok) {
+        throw new Error("İlanlar getirilemedi.");
+      }
+
+      const data = await response.json();
+      setListings(data);
+      setError("");
+
+      const imageResults = await Promise.all(
+        data.map(async (listing) => {
+          try {
+            const imageResponse = await fetch(
+              `http://localhost:5000/api/listings/${listing.id}/images`
+            );
+
+            if (!imageResponse.ok) {
+              return [listing.id, []];
+            }
+
+            const images = await imageResponse.json();
+            return [listing.id, images];
+          } catch {
+            return [listing.id, []];
+          }
+        })
+      );
+
+      setListingImages(Object.fromEntries(imageResults));
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
     fetchListings();
   }, []);
 
-  const handleChange = (e) => {
-    setForm({
-      ...form,
-      [e.target.name]: e.target.value
+  // Kullanıcı giriş ve kayıt alanları
+  const handleAuthChange = (e) => {
+    setAuthForm({
+      ...authForm,
+      [e.target.name]: e.target.value,
     });
   };
 
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setAuthMessage("");
+
+    const endpoint =
+      authMode === "register" ? "register" : "login";
+
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/auth/${endpoint}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(
+            authMode === "register"
+              ? authForm
+              : {
+                  email: authForm.email,
+                  password: authForm.password,
+                }
+          ),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "İşlem başarısız.");
+      }
+
+      localStorage.setItem("token", data.token);
+      localStorage.setItem("user", JSON.stringify(data.user));
+
+      setToken(data.token);
+      setCurrentUser(data.user);
+
+      setAuthForm({
+        full_name: "",
+        email: "",
+        password: "",
+      });
+
+      setAuthMessage("");
+      setMessage(data.message);
+    } catch (error) {
+      setAuthMessage(error.message);
+    }
+  };
+
+  // Çıkış yap
+  const handleLogout = () => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+
+    setToken("");
+    setCurrentUser(null);
+    setEditingId(null);
+    setForm(emptyForm);
+    setSelectedImages([]);
+    setFileInputKey((key) => key + 1);
+    setMessage("Başarıyla çıkış yaptınız.");
+  };
+
+  // İlan formu değişiklikleri
+  const handleChange = (e) => {
+    setForm({
+      ...form,
+      [e.target.name]: e.target.value,
+    });
+  };
+
+  // Fotoğraf seçimi
+  const handleImageChange = (e) => {
+    const files = Array.from(e.target.files || []);
+
+    if (files.length > 5) {
+      setMessage("Bir seferde en fazla 5 fotoğraf seçebilirsiniz.");
+      setSelectedImages([]);
+      setFileInputKey((key) => key + 1);
+      return;
+    }
+
+    setSelectedImages(files);
+    setMessage("");
+  };
+
+  // İlan ekle veya güncelle
   const handleSubmit = async (e) => {
     e.preventDefault();
     setMessage("");
+    setSubmitting(true);
+
+    const wasEditing = Boolean(editingId);
 
     const url = editingId
       ? `http://localhost:5000/api/listings/${editingId}`
@@ -73,7 +216,8 @@ function App() {
       const response = await fetch(url, {
         method,
         headers: {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           ...form,
@@ -81,32 +225,75 @@ function App() {
           price: Number(form.price),
           area_sqm: form.area_sqm
             ? Number(form.area_sqm)
-            : null
-        })
+            : null,
+        }),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "İşlem gerçekleştirilemedi.");
+        throw new Error(
+          data.message || "İşlem gerçekleştirilemedi."
+        );
+      }
+
+      // Seçilen fotoğrafları ilana yükle
+      if (selectedImages.length > 0) {
+        const imageFormData = new FormData();
+
+        selectedImages.forEach((image) => {
+          imageFormData.append("images", image);
+        });
+
+        const imageResponse = await fetch(
+          `http://localhost:5000/api/listings/${data.id}/images`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            body: imageFormData,
+          }
+        );
+
+        const imageData = await imageResponse.json();
+
+        if (!imageResponse.ok) {
+          throw new Error(
+            imageData.message || "Fotoğraflar yüklenemedi."
+          );
+        }
       }
 
       setMessage(
-        editingId
+        wasEditing
           ? "İlan başarıyla güncellendi!"
           : "İlan başarıyla eklendi!"
       );
 
       setForm(emptyForm);
       setEditingId(null);
-      fetchListings();
+      setSelectedImages([]);
+      setFileInputKey((key) => key + 1);
+
+      await fetchListings();
     } catch (error) {
       setMessage(error.message);
+      await fetchListings();
+    } finally {
+      setSubmitting(false);
     }
   };
 
+  // İlan düzenle
   const handleEdit = (listing) => {
+    if (String(listing.user_id) !== String(currentUser?.id)) {
+      return;
+    }
+
     setEditingId(listing.id);
+    setSelectedImages([]);
+    setFileInputKey((key) => key + 1);
 
     setForm({
       category_id: String(listing.category_id || 1),
@@ -118,22 +305,26 @@ function App() {
       area_sqm: listing.area_sqm
         ? String(listing.area_sqm)
         : "",
-      room_count: listing.room_count || ""
+      room_count: listing.room_count || "",
     });
 
     setMessage("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  // Düzenlemeyi iptal et
   const handleCancelEdit = () => {
     setEditingId(null);
     setForm(emptyForm);
+    setSelectedImages([]);
+    setFileInputKey((key) => key + 1);
     setMessage("");
   };
 
+  // İlan sil
   const handleDelete = async (id) => {
     const confirmed = window.confirm(
-      "Bu ilanı silmek istediğine emin misin?"
+      "Bu ilanı silmek istediğinize emin misiniz?"
     );
 
     if (!confirmed) return;
@@ -141,7 +332,12 @@ function App() {
     try {
       const response = await fetch(
         `http://localhost:5000/api/listings/${id}`,
-        { method: "DELETE" }
+        {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
       );
 
       const data = await response.json();
@@ -155,12 +351,13 @@ function App() {
       }
 
       setMessage("İlan başarıyla silindi!");
-      fetchListings();
+      await fetchListings();
     } catch (error) {
       setMessage(error.message);
     }
   };
 
+  // Arama ve filtreleme
   const filteredListings = listings.filter((listing) => {
     const search = searchTerm.toLocaleLowerCase("tr-TR");
 
@@ -187,121 +384,231 @@ function App() {
       matchesMinPrice &&
       matchesMaxPrice
     );
-  });const sortedListings = [...filteredListings].sort((a, b) => {
-  if (sortOrder === "lowToHigh") {
-    return Number(a.price) - Number(b.price);
-  }
+  });
 
-  if (sortOrder === "highToLow") {
-    return Number(b.price) - Number(a.price);
-  }
+  // Sıralama
+  const sortedListings = [...filteredListings].sort((a, b) => {
+    if (sortOrder === "lowToHigh") {
+      return Number(a.price) - Number(b.price);
+    }
 
-  return Number(b.id) - Number(a.id);
-});
+    if (sortOrder === "highToLow") {
+      return Number(b.price) - Number(a.price);
+    }
+
+    return Number(b.id) - Number(a.id);
+  });
 
   return (
     <div className="app">
       <header className="header">
         <h1>Emlak Platformu</h1>
         <p>Hayalinizdeki evi keşfedin.</p>
+
+        {currentUser && (
+          <div className="user-bar">
+            <span>
+              Hoş geldiniz, {currentUser.full_name}
+            </span>
+
+            <button type="button" onClick={handleLogout}>
+              Çıkış Yap
+            </button>
+          </div>
+        )}
       </header>
 
       <main className="container">
-        <section className="form-section">
-          <h2>{editingId ? "İlanı Düzenle" : "Yeni İlan Ekle"}</h2>
+        {!currentUser ? (
+          <section className="form-section auth-section">
+            <h2>
+              {authMode === "login"
+                ? "Kullanıcı Girişi"
+                : "Yeni Hesap Oluştur"}
+            </h2>
 
-          <form onSubmit={handleSubmit}>
-            <label>İlan Başlığı</label>
-            <input
-              name="title"
-              value={form.title}
-              onChange={handleChange}
-              placeholder="Örn: 3+1 Satılık Daire"
-              required
-            />
+            <form onSubmit={handleAuthSubmit}>
+              {authMode === "register" && (
+                <>
+                  <label>Ad Soyad</label>
+                  <input
+                    name="full_name"
+                    value={authForm.full_name}
+                    onChange={handleAuthChange}
+                    placeholder="Adınız ve soyadınız"
+                    required
+                  />
+                </>
+              )}
 
-            <label>Kategori</label>
-            <select
-              name="category_id"
-              value={form.category_id}
-              onChange={handleChange}
-            >
-              <option value="1">Satılık Konut</option>
-              <option value="2">Kiralık Konut</option>
-              <option value="3">Satılık Arsa</option>
-              <option value="4">İş Yeri</option>
-            </select>
+              <label>E-posta</label>
+              <input
+                type="email"
+                name="email"
+                value={authForm.email}
+                onChange={handleAuthChange}
+                placeholder="ornek@mail.com"
+                required
+              />
 
-            <label>Açıklama</label>
-            <textarea
-              name="description"
-              value={form.description}
-              onChange={handleChange}
-              placeholder="İlan açıklaması"
-            />
+              <label>Şifre</label>
+              <input
+                type="password"
+                name="password"
+                value={authForm.password}
+                onChange={handleAuthChange}
+                placeholder="En az 8 karakter"
+                minLength={8}
+                required
+              />
 
-            <label>Fiyat (TL)</label>
-            <input
-              type="number"
-              name="price"
-              value={form.price}
-              onChange={handleChange}
-              placeholder="Örn: 3500000"
-              min="0"
-              required
-            />
+              <button type="submit">
+                {authMode === "login" ? "Giriş Yap" : "Kayıt Ol"}
+              </button>
+            </form>
 
-            <label>Şehir</label>
-            <input
-              name="city"
-              value={form.city}
-              onChange={handleChange}
-              placeholder="Örn: İstanbul"
-            />
+            {authMessage && (
+              <p className="error">{authMessage}</p>
+            )}
 
-            <label>İlçe</label>
-            <input
-              name="district"
-              value={form.district}
-              onChange={handleChange}
-              placeholder="Örn: Kadıköy"
-            />
+            <p className="auth-switch">
+              {authMode === "login"
+                ? "Hesabınız yok mu?"
+                : "Zaten hesabınız var mı?"}
 
-            <label>Metrekare</label>
-            <input
-              type="number"
-              name="area_sqm"
-              value={form.area_sqm}
-              onChange={handleChange}
-              placeholder="Örn: 120"
-              min="0"
-            />
-
-            <label>Oda Sayısı</label>
-            <input
-              name="room_count"
-              value={form.room_count}
-              onChange={handleChange}
-              placeholder="Örn: 3+1"
-            />
-
-            <button type="submit">
-              {editingId ? "Değişiklikleri Kaydet" : "İlanı Yayınla"}
-            </button>
-
-            {editingId && (
               <button
                 type="button"
-                className="cancel-button"
-                onClick={handleCancelEdit}
+                onClick={() => {
+                  setAuthMode(
+                    authMode === "login" ? "register" : "login"
+                  );
+                  setAuthMessage("");
+                }}
               >
-                Düzenlemeyi İptal Et
+                {authMode === "login" ? "Kayıt Ol" : "Giriş Yap"}
               </button>
-            )}
-          </form>
+            </p>
+          </section>
+        ) : (
+          <section className="form-section">
+            <h2>
+              {editingId ? "İlanı Düzenle" : "Yeni İlan Ekle"}
+            </h2>
 
-          {message && <p className="form-message">{message}</p>}
-        </section>
+            <form onSubmit={handleSubmit}>
+              <label>İlan Başlığı</label>
+              <input
+                name="title"
+                value={form.title}
+                onChange={handleChange}
+                placeholder="Örn: 3+1 Satılık Daire"
+                required
+              />
+
+              <label>Kategori</label>
+              <select
+                name="category_id"
+                value={form.category_id}
+                onChange={handleChange}
+              >
+                <option value="1">Satılık Konut</option>
+                <option value="2">Kiralık Konut</option>
+                <option value="3">Satılık Arsa</option>
+                <option value="4">İş Yeri</option>
+              </select>
+
+              <label>Açıklama</label>
+              <textarea
+                name="description"
+                value={form.description}
+                onChange={handleChange}
+                placeholder="İlan açıklaması"
+              />
+
+              <label>Fiyat (TL)</label>
+              <input
+                type="number"
+                name="price"
+                value={form.price}
+                onChange={handleChange}
+                placeholder="Örn: 3500000"
+                min="0"
+                required
+              />
+
+              <label>Şehir</label>
+              <input
+                name="city"
+                value={form.city}
+                onChange={handleChange}
+                placeholder="Örn: İstanbul"
+              />
+
+              <label>İlçe</label>
+              <input
+                name="district"
+                value={form.district}
+                onChange={handleChange}
+                placeholder="Örn: Kadıköy"
+              />
+
+              <label>Metrekare</label>
+              <input
+                type="number"
+                name="area_sqm"
+                value={form.area_sqm}
+                onChange={handleChange}
+                placeholder="Örn: 120"
+                min="0"
+              />
+
+              <label>Oda Sayısı</label>
+              <input
+                name="room_count"
+                value={form.room_count}
+                onChange={handleChange}
+                placeholder="Örn: 3+1"
+              />
+
+              <label>İlan Fotoğrafları (En fazla 5)</label>
+              <input
+                key={fileInputKey}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                onChange={handleImageChange}
+              />
+
+              {selectedImages.length > 0 && (
+                <p>
+                  {selectedImages.length} fotoğraf seçildi.
+                </p>
+              )}
+
+              <button type="submit" disabled={submitting}>
+                {submitting
+                  ? "İşlem yapılıyor..."
+                  : editingId
+                    ? "Değişiklikleri Kaydet"
+                    : "İlanı Yayınla"}
+              </button>
+
+              {editingId && (
+                <button
+                  type="button"
+                  className="cancel-button"
+                  onClick={handleCancelEdit}
+                >
+                  Düzenlemeyi İptal Et
+                </button>
+              )}
+            </form>
+
+            {message && (
+              <p className="form-message">{message}</p>
+            )}
+          </section>
+        )}
 
         <section className="listings-section">
           <h2>Satılık ve Kiralık İlanlar</h2>
@@ -312,14 +619,20 @@ function App() {
               placeholder="İlan, şehir veya ilçe ara..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-            /><select
-  value={sortOrder}
-  onChange={(e) => setSortOrder(e.target.value)}
->
-  <option value="newest">En Yeni İlanlar</option>
-  <option value="lowToHigh">Fiyat: Düşükten Yükseğe</option>
-  <option value="highToLow">Fiyat: Yüksekten Düşüğe</option>
-</select>
+            />
+
+            <select
+              value={sortOrder}
+              onChange={(e) => setSortOrder(e.target.value)}
+            >
+              <option value="newest">En Yeni İlanlar</option>
+              <option value="lowToHigh">
+                Fiyat: Düşükten Yükseğe
+              </option>
+              <option value="highToLow">
+                Fiyat: Yüksekten Düşüğe
+              </option>
+            </select>
 
             <select
               value={selectedCategory}
@@ -357,41 +670,154 @@ function App() {
           )}
 
           <div className="listing-grid">
-            {sortedListings.map((listing) => (
-              <article className="listing-card" key={listing.id}>
-                <div className="listing-image">
-                  <span>Emlak İlanı</span>
-                </div>
+            {sortedListings.map((listing) => {
+              const isOwner =
+                currentUser &&
+                String(listing.user_id) === String(currentUser.id);
 
-                <div className="listing-content">
-                  <h3>{listing.title}</h3>
-                  <p>{listing.city} / {listing.district}</p>
-                  <p>{listing.area_sqm} m² · {listing.room_count}</p>
+              const images = listingImages[listing.id] || [];
 
-                  <strong>
-                    {Number(listing.price).toLocaleString("tr-TR")} TL
-                  </strong>
+              return (
+                <article className="listing-card" key={listing.id}>
+                  <div
+  className="listing-image"
+  onClick={() => {
+    setSelectedListing(listing);
+    setActiveImageIndex(0);
+  }}
+  style={{ cursor: "pointer" }}
+>
+  {images.length > 0 ? (
+    <img
+      src={`http://localhost:5000${images[0].image_path}`}
+      alt={listing.title}
+      style={{
+        width: "100%",
+        height: "220px",
+        objectFit: "cover",
+        display: "block",
+      }}
+    />
+  ) : (
+    <span>Emlak İlanı</span>
+  )}
+</div>
 
-                  <button
-                    type="button"
-                    className="edit-button"
-                    onClick={() => handleEdit(listing)}
-                  >
-                    Düzenle
-                  </button>
+                  <div className="listing-content">
+                    <h3>{listing.title}</h3>
 
-                  <button
-                    type="button"
-                    className="delete-button"
-                    onClick={() => handleDelete(listing.id)}
-                  >
-                    İlanı Sil
-                  </button>
-                </div>
-              </article>
-            ))}
+                    <p>
+                      {listing.city} / {listing.district}
+                    </p>
+
+                    <p>
+                      {listing.area_sqm} m² · {listing.room_count}
+                    </p>
+
+                    <strong>
+                      {Number(listing.price).toLocaleString("tr-TR")} TL
+                    </strong>
+
+                    {isOwner && (
+                      <>
+                        <button
+                          type="button"
+                          className="edit-button"
+                          onClick={() => handleEdit(listing)}
+                        >
+                          Düzenle
+                        </button>
+
+                        <button
+                          type="button"
+                          className="delete-button"
+                          onClick={() => handleDelete(listing.id)}
+                        >
+                          İlanı Sil
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </section>
+        {selectedListing && (
+  <div
+    className="detail-overlay"
+    onClick={() => setSelectedListing(null)}
+  >
+    <div
+      className="detail-modal"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <button
+        type="button"
+        onClick={() => setSelectedListing(null)}
+      >
+        Kapat ✕
+      </button>
+
+      <h2>{selectedListing.title}</h2>
+
+      {(() => {
+        const images = listingImages[selectedListing.id] || [];
+
+        return (
+          <>
+            {images.length > 0 ? (
+              <div className="detail-gallery">
+                <img
+                  src={`http://localhost:5000${images[activeImageIndex].image_path}`}
+                  alt={selectedListing.title}
+                />
+
+                <div className="gallery-controls">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveImageIndex((index) =>
+                        (index - 1 + images.length) % images.length
+                      )
+                    }
+                  >
+                    ❮
+                  </button>
+
+                  <span>
+                    {activeImageIndex + 1} / {images.length}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveImageIndex((index) =>
+                        (index + 1) % images.length
+                      )
+                    }
+                  >
+                    ❯
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p>Bu ilana henüz fotoğraf eklenmemiş.</p>
+            )}
+
+            <p>{selectedListing.description}</p>
+            <h3>
+              {Number(selectedListing.price).toLocaleString("tr-TR")} TL
+            </h3>
+            <p>
+              {selectedListing.city} / {selectedListing.district}
+            </p>
+          </>
+        );
+      })()}
+    </div>
+  </div>
+)}
       </main>
     </div>
   );

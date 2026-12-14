@@ -10,19 +10,34 @@ const {
     deleteListing
 } = require("../controllers/listingsController");
 
-// Bütün ilanları getir
-router.get("/", getAllListings);
+const {
+    getListingImages,
+    uploadListingImages
+} = require("../controllers/listingImagesController");
 
-// Belirli bir ilanı getir
+const authMiddleware = require("../middleware/authMiddleware");
+const ensureListingOwner = require("../middleware/ensureListingOwner");
+const upload = require("../middleware/upload");
+
+// İlanları görüntüleme herkese açık
+router.get("/", getAllListings);
 router.get("/:id", getListingById);
 
-// Yeni ilan oluştur
-router.post("/", createListing);
+// İlan fotoğraflarını görüntüleme herkese açık
+router.get("/:id/images", getListingImages);
 
-// İlanı güncelle
-router.put("/:id", updateListing);
+// İlan ekleme, güncelleme ve silme için giriş zorunlu
+router.post("/", authMiddleware, createListing);
+router.put("/:id", authMiddleware, updateListing);
+router.delete("/:id", authMiddleware, deleteListing);
 
-// İlanı sil
-router.delete("/:id", deleteListing);
+// Fotoğraf yükleme: giriş ve ilan sahipliği zorunlu
+router.post(
+    "/:id/images",
+    authMiddleware,
+    ensureListingOwner,
+    upload.array("images", 5),
+    uploadListingImages
+);
 
 module.exports = router;
