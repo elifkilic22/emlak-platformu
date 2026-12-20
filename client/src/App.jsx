@@ -4,6 +4,9 @@ import "./App.css";
 
 function App() {
   const [listings, setListings] = useState([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [listingImages, setListingImages] = useState({});
   const [selectedListing, setSelectedListing] = useState(null);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
@@ -56,50 +59,91 @@ function App() {
 
   const [form, setForm] = useState(emptyForm);
 
-  // İlanları ve fotoğraflarını getir
-  const fetchListings = async () => {
-    try {
-      const response = await fetch(
-        "http://localhost:5000/api/listings"
-      );
+const fetchListings = async () => {
+  try {
+    const response = await fetch(
+      `http://localhost:5000/api/listings?page=${currentPage}&limit=5`
+    );
 
-      if (!response.ok) {
-        throw new Error("İlanlar getirilemedi.");
-      }
-
-      const data = await response.json();
-      setListings(data);
-      setError("");
-
-      const imageResults = await Promise.all(
-        data.map(async (listing) => {
-          try {
-            const imageResponse = await fetch(
-              `http://localhost:5000/api/listings/${listing.id}/images`
-            );
-
-            if (!imageResponse.ok) {
-              return [listing.id, []];
-            }
-
-            const images = await imageResponse.json();
-            return [listing.id, images];
-          } catch {
-            return [listing.id, []];
-          }
-        })
-      );
-
-      setListingImages(Object.fromEntries(imageResults));
-    } catch (error) {
-      setError(error.message);
-    } finally {
-      setLoading(false);
+    if (!response.ok) {
+      throw new Error("İlanlar getirilemedi.");
     }
-  };
+
+    setIsOffline(false);
+    const data = await response.json();
+    const listingsData = data.listings || [];
+
+    setTotalPages(data.totalPages || 1);
+
+    const imageResults = await Promise.all(
+      listingsData.map(async (listing) => {
+        try {
+          const imageResponse = await fetch(
+            `http://localhost:5000/api/listings/${listing.id}/images`
+          );
+
+          if (!imageResponse.ok) return [listing.id, []];
+
+          const images = await imageResponse.json();
+          return [listing.id, images];
+        } catch {
+          return [listing.id, []];
+        }
+      })
+    );
+
+    const imagesObject = Object.fromEntries(imageResults);
+
+    setListings(listingsData);
+    setListingImages(imagesObject);
+    setError("");
+
+    localStorage.setItem("cachedListings", JSON.stringify(listingsData));
+    localStorage.setItem("cachedListingImages", JSON.stringify(imagesObject));
+  } catch {
+    const savedListings = localStorage.getItem("cachedListings");
+    const savedImages = localStorage.getItem("cachedListingImages");
+
+    if (savedListings) {
+      try {
+        setListings(JSON.parse(savedListings));
+        setListingImages(savedImages ? JSON.parse(savedImages) : {});
+        setIsOffline(true);
+        setError("");
+      } catch {
+        setListings([]);
+        setListingImages({});
+        setError("Kayıtlı ilan verileri okunamadı.");
+      }
+    } else {
+      setError("İnternet bağlantısı yok ve kayıtlı ilan bulunamadı.");
+    }
+  } finally {
+    setLoading(false);
+  }
+};
 
   useEffect(() => {
+    // İlk açılışta ilanları yükle.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchListings();
+  }, [currentPage]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOffline(false);
+      fetchListings();
+    };
+
+    const handleOffline = () => setIsOffline(true);
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
   }, []);
 
   // Kullanıcı giriş ve kayıt alanları
@@ -401,6 +445,22 @@ function App() {
 
   return (
     <div className="app">
+      {isOffline && (
+        <div
+          className="offline-banner"
+          role="status"
+          style={{
+            backgroundColor: "#fff3cd",
+            color: "#664d03",
+            padding: "12px 16px",
+            textAlign: "center",
+            fontWeight: "bold",
+          }}
+        >
+          İnternet bağlantısı yok. Kayıtlı ilanlarınızı görüntülüyorsunuz.
+        </div>
+      )}
+
       <header className="header">
         <h1>Emlak Platformu</h1>
         <p>Hayalinizdeki evi keşfedin.</p>
@@ -680,28 +740,32 @@ function App() {
               return (
                 <article className="listing-card" key={listing.id}>
                   <div
-  className="listing-image"
-  onClick={() => {
-    setSelectedListing(listing);
-    setActiveImageIndex(0);
-  }}
-  style={{ cursor: "pointer" }}
->
-  {images.length > 0 ? (
-    <img
-      src={`http://localhost:5000${images[0].image_path}`}
-      alt={listing.title}
-      style={{
-        width: "100%",
-        height: "220px",
-        objectFit: "cover",
-        display: "block",
-      }}
-    />
-  ) : (
-    <span>Emlak İlanı</span>
-  )}
-</div>
+                    className="listing-image"
+                    onClick={() => {
+                      setSelectedListing(listing);
+                      setActiveImageIndex(0);
+                    }}
+                    style={{ cursor: "pointer" }}
+                  >
+                    {!isOffline && images.length > 0 ? (
+                      <img
+                        src={`http://localhost:5000${images[0].image_path}`}
+                        alt={listing.title}
+                        style={{
+                          width: "100%",
+                          height: "220px",
+                          objectFit: "cover",
+                          display: "block",
+                        }}
+                      />
+                    ) : (
+                      <span>
+                        {isOffline
+                          ? "Fotoğraf çevrimdışı kullanılamıyor"
+                          : "Emlak İlanı"}
+                      </span>
+                    )}
+                  </div>
 
                   <div className="listing-content">
                     <h3>{listing.title}</h3>
@@ -742,82 +806,108 @@ function App() {
               );
             })}
           </div>
-        </section>
-        {selectedListing && (
-  <div
-    className="detail-overlay"
-    onClick={() => setSelectedListing(null)}
+          <div className="pagination">
+  <button
+    type="button"
+    disabled={currentPage === 1}
+    onClick={() => setCurrentPage((page) => page - 1)}
   >
-    <div
-      className="detail-modal"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <button
-        type="button"
-        onClick={() => setSelectedListing(null)}
-      >
-        Kapat ✕
-      </button>
+    Önceki
+  </button>
 
-      <h2>{selectedListing.title}</h2>
+  <span>Sayfa {currentPage} / {totalPages}</span>
 
-      {(() => {
-        const images = listingImages[selectedListing.id] || [];
+  <button
+    type="button"
+    disabled={currentPage >= totalPages}
+    onClick={() => setCurrentPage((page) => page + 1)}
+  >
+    Sonraki
+  </button>
+</div>
+        </section>
 
-        return (
-          <>
-            {images.length > 0 ? (
-              <div className="detail-gallery">
-                <img
-                  src={`http://localhost:5000${images[activeImageIndex].image_path}`}
-                  alt={selectedListing.title}
-                />
+        {selectedListing && (
+          <div
+            className="detail-overlay"
+            onClick={() => setSelectedListing(null)}
+          >
+            <div
+              className="detail-modal"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setSelectedListing(null)}
+              >
+                Kapat ✕
+              </button>
 
-                <div className="gallery-controls">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActiveImageIndex((index) =>
-                        (index - 1 + images.length) % images.length
-                      )
-                    }
-                  >
-                    ❮
-                  </button>
+              <h2>{selectedListing.title}</h2>
 
-                  <span>
-                    {activeImageIndex + 1} / {images.length}
-                  </span>
+              {(() => {
+                const images = listingImages[selectedListing.id] || [];
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActiveImageIndex((index) =>
-                        (index + 1) % images.length
-                      )
-                    }
-                  >
-                    ❯
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <p>Bu ilana henüz fotoğraf eklenmemiş.</p>
-            )}
+                return (
+                  <>
+                    {!isOffline && images.length > 0 ? (
+                      <div className="detail-gallery">
+                        <img
+                          src={`http://localhost:5000${images[activeImageIndex].image_path}`}
+                          alt={selectedListing.title}
+                        />
 
-            <p>{selectedListing.description}</p>
-            <h3>
-              {Number(selectedListing.price).toLocaleString("tr-TR")} TL
-            </h3>
-            <p>
-              {selectedListing.city} / {selectedListing.district}
-            </p>
-          </>
-        );
-      })()}
-    </div>
-  </div>
-)}
+                        <div className="gallery-controls">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveImageIndex((index) =>
+                                (index - 1 + images.length) % images.length
+                              )
+                            }
+                          >
+                            ❮
+                          </button>
+
+                          <span>
+                            {activeImageIndex + 1} / {images.length}
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveImageIndex((index) =>
+                                (index + 1) % images.length
+                              )
+                            }
+                          >
+                            ❯
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p>
+                        {isOffline
+                          ? "Fotoğraflar çevrimdışı kullanılamıyor."
+                          : "Bu ilana henüz fotoğraf eklenmemiş."}
+                      </p>
+                    )}
+
+                    <p>{selectedListing.description}</p>
+
+                    <h3>
+                      {Number(selectedListing.price).toLocaleString("tr-TR")} TL
+                    </h3>
+
+                    <p>
+                      {selectedListing.city} / {selectedListing.district}
+                    </p>
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );
