@@ -3,6 +3,11 @@ const pool = require("../config/db");
 
 const ensureListingOwner = async (req, res, next) => {
     try {
+        // Admin bütün ilanlarda işlem yapabilir.
+        if (req.user && req.user.role === "admin") {
+            return next();
+        }
+
         const { id } = req.params;
 
         const result = await pool.query(
@@ -20,7 +25,7 @@ const ensureListingOwner = async (req, res, next) => {
     } catch (error) {
         console.error(error.message);
 
-        res.status(500).json({
+        return res.status(500).json({
             message: "İlan sahipliği kontrol edilemedi."
         });
     }

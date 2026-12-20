@@ -7,6 +7,7 @@ const {
     getListingById,
     createListing,
     updateListing,
+    patchListing,
     deleteListing
 } = require("../controllers/listingsController");
 
@@ -29,6 +30,7 @@ router.get("/:id/images", getListingImages);
 // İlan ekleme, güncelleme ve silme için giriş zorunlu
 router.post("/", authMiddleware, createListing);
 router.put("/:id", authMiddleware, updateListing);
+router.patch("/:id", authMiddleware, patchListing);
 router.delete("/:id", authMiddleware, deleteListing);
 
 // Fotoğraf yükleme: giriş ve ilan sahipliği zorunlu
