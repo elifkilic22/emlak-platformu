@@ -1,4 +1,4 @@
-
+﻿
 import { render, screen } from '@testing-library/react'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import App from './App'
@@ -60,5 +60,13 @@ describe('Emlak Platformu testleri', () => {
     expect(
       screen.getByPlaceholderText('En az 8 karakter')
     ).toBeInTheDocument()
+  })
+
+  it('sayfalama kontrollerini göstermeli', () => {
+    render(<App />)
+
+    expect(screen.getByText('Sayfa 1 / 1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Önceki' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Sonraki' })).toBeDisabled()
   })
 })
