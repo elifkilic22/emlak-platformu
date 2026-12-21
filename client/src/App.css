@@ -413,3 +413,29 @@ justify-content: center;
     height: 280px;
   }
 }
+
+/* Mobil ilan detay penceresi iyileştirmesi */
+@media (max-width: 600px) {
+  .detail-overlay {
+    padding: 8px;
+  }
+
+  .detail-modal {
+    max-height: 95vh;
+    padding: 16px;
+    border-radius: 10px;
+  }
+
+  .detail-gallery img {
+    height: 240px;
+  }
+
+  .gallery-controls {
+    gap: 20px;
+  }
+
+  .gallery-controls button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
