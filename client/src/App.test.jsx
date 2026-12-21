@@ -69,4 +69,12 @@ describe('Emlak Platformu testleri', () => {
     expect(screen.getByRole('button', { name: 'Önceki' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Sonraki' })).toBeDisabled()
   })
+
+  it('sayfada gösterilen ilan sayısını belirtmeli', () => {
+    render(<App />)
+
+    expect(
+      screen.getByText('Bu sayfada 0 ilan gösteriliyor.')
+    ).toBeInTheDocument()
+  })
 })
