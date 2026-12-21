@@ -729,7 +729,8 @@ const fetchListings = async () => {
             <p>Aramanızla eşleşen ilan bulunamadı.</p>
           )}
 
-          <div className="listing-grid">
+          <p>Bu sayfada {sortedListings.length} ilan gösteriliyor.</p>
+<div className="listing-grid">
             {sortedListings.map((listing) => {
               const isOwner =
                 currentUser &&
