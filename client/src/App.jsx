@@ -720,6 +720,20 @@ const fetchListings = async () => {
               value={maxPrice}
               onChange={(e) => setMaxPrice(e.target.value)}
             />
+          
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm("");
+                setSelectedCategory("all");
+                setMinPrice("");
+                setMaxPrice("");
+                setSortOrder("newest");
+                setCurrentPage(1);
+              }}
+            >
+              Filtreleri Temizle
+            </button>
           </div>
 
           {loading && <p>İlanlar yükleniyor...</p>}
