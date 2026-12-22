@@ -24,6 +24,15 @@ function App() {
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [sortOrder, setSortOrder] = useState("newest");
+  const [favoriteIds, setFavoriteIds] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("favoriteListings")) || [];
+      return Array.isArray(saved) ? saved.map(String) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
 
   const [token, setToken] = useState(
     () => localStorage.getItem("token") || ""
@@ -45,6 +54,19 @@ function App() {
     email: "",
     password: "",
   });
+
+  useEffect(() => {
+    localStorage.setItem("favoriteListings", JSON.stringify(favoriteIds));
+  }, [favoriteIds]);
+
+  const toggleFavorite = (id) => {
+    const listingId = String(id);
+    setFavoriteIds((previous) =>
+      previous.includes(listingId)
+        ? previous.filter((item) => item !== listingId)
+        : [...previous, listingId]
+    );
+  };
 
   const emptyForm = {
     category_id: "1",
@@ -414,6 +436,9 @@ const fetchListings = async () => {
       selectedCategory === "all" ||
       String(listing.category_id) === selectedCategory;
 
+    const matchesFavorite =
+      !showFavoritesOnly || favoriteIds.includes(String(listing.id));
+
     const price = Number(listing.price);
 
     const matchesMinPrice =
@@ -427,6 +452,7 @@ const fetchListings = async () => {
       matchesCategory &&
       matchesMinPrice &&
       matchesMaxPrice
+      && matchesFavorite
     );
   });
 
@@ -729,10 +755,22 @@ const fetchListings = async () => {
                 setMinPrice("");
                 setMaxPrice("");
                 setSortOrder("newest");
+                setShowFavoritesOnly(false);
                 setCurrentPage(1);
               }}
             >
               Filtreleri Temizle
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowFavoritesOnly((value) => !value);
+                setCurrentPage(1);
+              }}
+            >
+              {showFavoritesOnly ? "T\u00FCm \u0130lanlar" : "Favorilerim"}
+              {" (" + favoriteIds.length + ")"}
             </button>
           </div>
 
@@ -784,6 +822,16 @@ const fetchListings = async () => {
 
                   <div className="listing-content">
                     <h3>{listing.title}</h3>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleFavorite(listing.id)}
+                      aria-pressed={favoriteIds.includes(String(listing.id))}
+                    >
+                      {favoriteIds.includes(String(listing.id))
+                        ? "\u2605 Favorilerden \u00C7\u0131kar"
+                        : "\u2606 Favorilere Ekle"}
+                    </button>
 
                     <p>
                       {listing.city} / {listing.district}
