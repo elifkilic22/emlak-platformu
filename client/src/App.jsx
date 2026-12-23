@@ -955,6 +955,7 @@ const fetchListings = async () => {
                           : "Bu ilana henüz fotoğraf eklenmemiş."}
                       </p>
                     )}
+                    <p><strong>İlan sahibi:</strong> {selectedListing.owner_name || "Belirtilmemiş"}</p>
 
                     <p>{selectedListing.description}</p>
 

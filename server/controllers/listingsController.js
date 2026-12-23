@@ -11,7 +11,7 @@ const getAllListings = async (req, res) => {
         const offset = (page - 1) * limit;
 
         const result = await pool.query(
-            `SELECT * FROM listings
+            `SELECT listings.*, users.full_name AS owner_name FROM listings LEFT JOIN users ON listings.user_id = users.id
              ORDER BY created_at DESC
              LIMIT $1 OFFSET $2`,
             [limit, offset]
@@ -40,7 +40,7 @@ const getListingById = async (req, res) => {
     try {
         const { id } = req.params;
         const result = await pool.query(
-            "SELECT * FROM listings WHERE id = $1",
+            "SELECT listings.*, users.full_name AS owner_name FROM listings LEFT JOIN users ON listings.user_id = users.id WHERE listings.id = $1",
             [id]
         );
 
