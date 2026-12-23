@@ -800,6 +800,11 @@ const fetchListings = async () => {
                     }}
                     style={{ cursor: "pointer" }}
                   >
+                    {images.length > 0 && (
+                      <span className="photo-count">
+                       <span>📷</span> {images.length} fotoğraf
+                      </span>
+                    )}
                     {!isOffline && images.length > 0 ? (
                       <img
                         src={`http://localhost:5000${images[0].image_path}`}
